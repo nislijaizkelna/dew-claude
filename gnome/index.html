@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="sr-Cyrl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Патуљак дрвосеча — генератор за 3Д штампу</title>
+<meta name="description" content="Генератор фигуре патуљка дрвосече за 3Д штампу: изабери позу, висину и алат, погледај модел у 3Д и преузми STL.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#e9e4da; --panel:rgba(250,248,244,.92); --fg:#241f1a; --muted:#5f574d; --line:rgba(36,31,26,.14);
+  --accent:#3f6b4a; --accent-fg:#fff; --chip:rgba(63,107,74,.10);
+  --font-ui:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#15130f; --panel:rgba(28,25,21,.90); --fg:#ece6dc; --muted:#a99f92; --line:rgba(236,230,220,.14);
+    --accent:#86b892; --accent-fg:#0f1a12; --chip:rgba(134,184,146,.14); color-scheme:dark; }
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-ui);overflow:hidden}
+#scene{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
+#scene:active{cursor:grabbing}
+.panel{position:absolute;z-index:3;top:calc(14px + env(safe-area-inset-top,0px));left:calc(14px + env(safe-area-inset-left,0px));
+  width:330px;max-height:calc(100% - 28px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);padding:16px;display:grid;gap:14px}
+.eyebrow{font-family:var(--font-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+h1{margin:2px 0 0;font-size:20px;line-height:1.2}
+.back{font-size:13px;color:var(--accent);text-decoration:none}
+.back:hover{text-decoration:underline}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}
+legend,.lbl{font-size:13px;font-weight:700;padding:0;margin-bottom:6px}
+.poses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.chip{appearance:none;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:9px;padding:8px 6px;
+  font:600 13px var(--font-ui);cursor:pointer;min-height:44px;text-align:center;line-height:1.2}
+.chip:hover{background:var(--chip)}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.chip small{display:block;font-weight:400;font-size:11.5px;opacity:.85}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.row{display:flex;gap:10px;align-items:center}
+input[type=range]{flex:1;accent-color:var(--accent);min-height:32px}
+input[type=number],select{font:500 14px var(--font-ui);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px;min-height:40px}
+input[type=number]{width:84px}
+select{width:100%}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.4;cursor:pointer}
+.check input{width:18px;height:18px;margin-top:1px;accent-color:var(--accent)}
+.btn{appearance:none;border:0;border-radius:9px;padding:11px 12px;font:700 14px var(--font-ui);cursor:pointer;min-height:44px;
+  background:var(--accent);color:var(--accent-fg)}
+.btn.secondary{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:progress}
+.btns{display:grid;gap:8px}
+.info{font-size:13px;line-height:1.5;color:var(--muted);display:grid;gap:4px;border-top:1px solid var(--line);padding-top:12px}
+.info b{color:var(--fg);font-weight:600}
+.mono{font-family:var(--font-mono);font-size:12px}
+.status{position:absolute;z-index:3;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;display:flex;gap:10px;align-items:center}
+.bar{width:120px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.hint{position:absolute;z-index:2;right:14px;top:14px;font-size:12.5px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.toggle{position:absolute;z-index:3;right:14px;top:62px}
+@media (max-width:720px){
+  .panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:52%;border-radius:14px 14px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+  .hint{display:none}
+  .status{bottom:auto;top:calc(12px + env(safe-area-inset-top,0px));right:12px}
+  .toggle{display:none}
+}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="3Д приказ патуљка; превуци да окренеш, точкић или два прста за зум"></canvas>
+
+<aside class="panel" aria-label="Подешавања">
+  <div>
+    <a class="back" href="../">&larr; Почетна</a>
+    <div class="eyebrow" style="margin-top:8px">Генератор за 3Д штампу</div>
+    <h1>Патуљак дрвосеча</h1>
+  </div>
+
+  <fieldset>
+    <legend>Поза</legend>
+    <div class="poses" id="poses">
+      <button class="chip" data-pose="A" aria-pressed="true">А<small>Класични</small></button>
+      <button class="chip" data-pose="B" aria-pressed="false">Б<small>Пауза на пању</small></button>
+      <button class="chip" data-pose="C" aria-pressed="false">В<small>У замаху</small></button>
+    </div>
+  </fieldset>
+
+  <div>
+    <label class="lbl" for="hRange">Висина фигуре (без алата), mm</label>
+    <div class="row">
+      <input type="range" id="hRange" min="60" max="200" step="1" value="120">
+      <input type="number" id="hNum" min="60" max="200" step="1" value="120" aria-label="Висина у милиметрима">
+    </div>
+  </div>
+
+  <div>
+    <label class="lbl" for="tool">Алат у руци</label>
+    <select id="tool"></select>
+  </div>
+
+  <fieldset>
+    <legend>Налегање дршке у шаци</legend>
+    <div class="seg" id="fits">
+      <button class="chip" data-fit="loose" aria-pressed="false">Лабаво</button>
+      <button class="chip" data-fit="normal" aria-pressed="true">Нормално</button>
+      <button class="chip" data-fit="tight" aria-pressed="false">Чврсто</button>
+    </div>
+  </fieldset>
+
+  <label class="check"><input type="checkbox" id="fused"> <span>Алат спојен са фигуром (један део, без замене алата)</span></label>
+
+  <div>
+    <label class="lbl" for="quality">Квалитет STL фајла</label>
+    <select id="quality">
+      <option value="draft">Нацрт (брзо, мали фајл)</option>
+      <option value="print" selected>Штампа (препоручено)</option>
+      <option value="fine">Фино (највише детаља, велики фајл)</option>
+    </select>
+  </div>
+
+  <div class="btns">
+    <button class="btn" id="dlBody">Преузми фигуру (STL)</button>
+    <button class="btn secondary" id="dlTool">Преузми алат (STL)</button>
+  </div>
+
+  <div class="info" id="info" aria-live="polite"></div>
+</aside>
+
+<div class="hint">Превуци да окренеш · точкић за зум · десни тастер за померање</div>
+<label class="check toggle panel-lite" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><input type="checkbox" id="showTool" checked> <span>Прикажи алат</span></label>
+<div class="status" id="status" hidden><span id="statusText">Рачунам…</span><span class="bar"><i id="barFill"></i></span></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { TOOLS, POSES } from './sdf.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { pose: 'A', height: 120, tool: 'axe', fit: 'normal', fused: false, quality: 'print' };
+const NOTES = {
+  A: 'Штампа усправно. Подршка само испод подигнуте руке и испод врха капе.',
+  B: 'Најлакша за штампу: широка основа, подршка само испод кићанке поред уха.',
+  C: 'Најзахтевнија: подршке испод капе која лети уназад и испод подигнутих руку.',
+};
+
+for (const [k, v] of Object.entries(TOOLS)) {
+  const o = document.createElement('option'); o.value = k; o.textContent = v; $('tool').appendChild(o);
+}
+
+// ---------- 3Д сцена
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+scene.background = new THREE.Color(dark ? 0x15130f : 0xe9e4da);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
+camera.position.set(140, 140, 330);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.target.set(0, 60, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(120, 260, 180); scene.add(sun);
+const plate = new THREE.Mesh(new THREE.CircleGeometry(130, 72), new THREE.MeshStandardMaterial({ color: dark ? 0x2a2620 : 0xd8d0c2, roughness: 0.95 }));
+plate.rotation.x = -Math.PI / 2; plate.position.y = -0.05; scene.add(plate);
+const grid = new THREE.PolarGridHelper(130, 12, 6, 72, dark ? 0x4a443a : 0xb9af9e, dark ? 0x3a352d : 0xc8bfb0);
+grid.position.y = 0.01; scene.add(grid);
+
+const world = new THREE.Group(); world.rotation.x = -Math.PI / 2; scene.add(world); // модел је Z-навише
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xc9b79c, roughness: 0.62, metalness: 0.0 });
+const toolMat = new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.55, metalness: 0.1 });
+const bodyMesh = new THREE.Mesh(new THREE.BufferGeometry(), bodyMat); world.add(bodyMesh);
+const toolMesh = new THREE.Mesh(new THREE.BufferGeometry(), toolMat); world.add(toolMesh);
+toolMesh.matrixAutoUpdate = false;
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  // на телефону панел покрива доњу половину: помери слику навише
+  if (w <= 720) camera.setViewOffset(w, h, 0, h * 0.25, w, h); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+window.__dbg = { camera, controls, scene };
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+// ---------- радници
+function makeWorker() { return new Worker(new URL('./mesher.js', import.meta.url), { type: 'module' }); }
+const workers = { body: makeWorker(), tool: makeWorker() };
+let reqId = 0;
+const pending = {};
+for (const [part, w] of Object.entries(workers)) {
+  w.onmessage = (ev) => {
+    const m = ev.data; const p = pending[m.id]; if (!p) return;
+    if (m.type === 'progress') { p.onProgress && p.onProgress(m.p); return; }
+    delete pending[m.id];
+    if (m.type === 'error') p.reject(new Error(m.message)); else p.resolve(m);
+  };
+}
+let exporting = false;
+function build(part, opts, h, onProgress, preview = false) {
+  const id = ++reqId;
+  return new Promise((resolve, reject) => {
+    pending[id] = { resolve, reject, onProgress, preview };
+    workers[part].postMessage({ id, opts, part, h });
+  });
+}
+function restart(part) { workers[part].terminate(); workers[part] = makeWorker(); const w = workers[part];
+  w.onmessage = (ev) => { const m = ev.data; const p = pending[m.id]; if (!p) return;
+    if (m.type === 'progress') { p.onProgress && p.onProgress(m.p); return; }
+    delete pending[m.id]; if (m.type === 'error') p.reject(new Error(m.message)); else p.resolve(m); }; }
+
+const stepFor = (q, H, part) => {
+  const base = q === 'draft' ? H / 150 : q === 'print' ? Math.max(0.33, H / 400) : Math.max(0.2, H / 600);
+  return part === 'tool' ? Math.min(base, q === 'draft' ? 0.45 : 0.22) : base;
+};
+
+function setGeom(mesh, m) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+  g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+  g.computeVertexNormals();
+  mesh.geometry.dispose(); mesh.geometry = g;
+}
+function toolMatrix(frame, cutReal) {
+  const { G, w, e, c } = frame;
+  const M = new THREE.Matrix4();
+  M.set(w[0], e[0], c[0], G[0], w[1], e[1], c[1], G[1], w[2], e[2], c[2], G[2], 0, 0, 0, 1);
+  return M;
+}
+
+let last = { body: null, tool: null };
+let gen = 0;
+const status = (txt, p) => {
+  $('status').hidden = txt == null; if (txt == null) return;
+  $('statusText').textContent = txt; $('barFill').style.width = Math.round((p || 0) * 100) + '%';
+};
+
+async function refresh(quality = 'draft') {
+  const my = ++gen;
+  const opts = { ...state };
+  const H = state.height;
+  status('Рачунам приказ…', 0);
+  // откажи старе прорачуне приказа да клизач не касни
+  let busy = false;
+  for (const [id, p] of Object.entries(pending)) if (p.preview) { busy = true; delete pending[id]; }
+  if (busy && !exporting) { restart('body'); restart('tool'); }
+  const jobs = [build('body', opts, stepFor(quality, H, 'body'), (p) => my === gen && status('Рачунам приказ…', p), true)];
+  if (!state.fused) jobs.push(build('tool', opts, stepFor(quality, H, 'tool'), null, true));
+  try {
+    const [b, t] = await Promise.all(jobs);
+    if (my !== gen) return;
+    setGeom(bodyMesh, b); last.body = { ...b, opts, quality };
+    if (t) { setGeom(toolMesh, t); toolMesh.matrix.copy(toolMatrix(t.frame)); last.tool = { ...t, opts, quality }; }
+    toolMesh.visible = !state.fused && $('showTool').checked;
+    showInfo(b, t);
+    if (!framed) { frame(b.stats); framed = true; }
+    status(null);
+  } catch (err) { if (my === gen) { status('Грешка: ' + err.message.split('\n')[0]); console.error(err); } }
+}
+let framed = false;
+function frame(st) {
+  const hgt = st.max[2] - st.min[2];
+  controls.target.set(0, hgt * 0.5, 0);
+  const dist = hgt * (innerWidth <= 720 ? 3.4 : 2.6);
+  camera.position.set(dist * 0.35, hgt * 0.75, dist);
+  camera.near = hgt / 50; camera.far = hgt * 50; camera.updateProjectionMatrix();
+}
+
+const fmt = (v, d = 1) => v.toFixed(d).replace('.', ',');
+function showInfo(b, t) {
+  const s = b.stats, i = b.info;
+  const W = s.max[0] - s.min[0], D = s.max[1] - s.min[1], Hh = s.max[2] - s.min[2];
+  const vol = s.volume / 1000;
+  let html = `<div><b>Фигура:</b> ${fmt(W, 0)} × ${fmt(D, 0)} × ${fmt(Hh, 0)} mm (Ш × Д × В)</div>`;
+  html += `<div><b>Запремина:</b> ${fmt(vol)} cm³ · око ${fmt(vol * 1.24 * 0.45, 0)} g PLA (15% испуне)</div>`;
+  if (!state.fused) html += `<div><b>Дршка:</b> Ø ${fmt(i.handleD, 2)} mm · рупа у шаци Ø ${fmt(i.holeD, 2)} mm</div>`;
+  if (t) { const ts = t.stats; html += `<div><b>Алат:</b> ${fmt(ts.max[0] - ts.min[0], 0)} mm дуг, штампа се положен (раван доњи део дршке)</div>`; }
+  html += `<div>${NOTES[state.pose]}</div>`;
+  if (!state.fused) html += `<div>Алат се гура кроз шаку од краја без главе.</div>`;
+  html += `<div class="mono">${s.tris.toLocaleString('sr-RS')} троуглова у приказу</div>`;
+  $('info').innerHTML = html;
+}
+
+// ---------- STL
+function stlBlob(m, mode) {
+  const P = m.positions, I = m.indices, n = I.length / 3;
+  let ox = 0, oy = 0, oz = 0;
+  const s = m.stats;
+  ox = -(s.min[0] + s.max[0]) / 2; oy = -(s.min[1] + s.max[1]) / 2; oz = -s.min[2];
+  const buf = new ArrayBuffer(84 + n * 50), dv = new DataView(buf);
+  const head = 'Patuljak drvoseca - generator';
+  for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
+  dv.setUint32(80, n, true);
+  let o = 84;
+  for (let t = 0; t < n; t++) {
+    const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    dv.setFloat32(o, nx / l, true); dv.setFloat32(o + 4, ny / l, true); dv.setFloat32(o + 8, nz / l, true); o += 12;
+    for (const q of [a, b, c]) { dv.setFloat32(o, P[q] + ox, true); dv.setFloat32(o + 4, P[q + 1] + oy, true); dv.setFloat32(o + 8, P[q + 2] + oz, true); o += 12; }
+    o += 2;
+  }
+  return new Blob([buf], { type: 'model/stl' });
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const fileBase = () => `patuljak-${state.pose}-${state.height}mm`;
+
+async function exportPart(part) {
+  const btn = part === 'body' ? $('dlBody') : $('dlTool');
+  btn.disabled = true; exporting = true;
+  const opts = { ...state };
+  const q = state.quality;
+  try {
+    status(part === 'body' ? 'Правим STL фигуре…' : 'Правим STL алата…', 0);
+    const m = await build(part, opts, stepFor(q, state.height, part), (p) => status(part === 'body' ? 'Правим STL фигуре…' : 'Правим STL алата…', p));
+    const name = part === 'body' ? `${fileBase()}-${state.fused ? 'sa-alatom-' + state.tool : 'figura'}.stl` : `${fileBase()}-alat-${state.tool}.stl`;
+    download(stlBlob(m), name);
+    if (part === 'body' && JSON.stringify(opts) === JSON.stringify(state)) { setGeom(bodyMesh, m); showInfo(m, last.tool); }
+    status(null);
+  } catch (err) { status('Грешка: ' + err.message.split('\n')[0]); console.error(err); }
+  btn.disabled = false; exporting = false;
+}
+$('dlBody').onclick = () => exportPart('body');
+$('dlTool').onclick = () => exportPart('tool');
+
+// ---------- контроле
+let timer = 0;
+const changed = () => { clearTimeout(timer); timer = setTimeout(() => refresh('draft'), 180); };
+for (const b of document.querySelectorAll('[data-pose]')) b.onclick = () => {
+  state.pose = b.dataset.pose; framed = false;
+  for (const x of document.querySelectorAll('[data-pose]')) x.setAttribute('aria-pressed', String(x === b));
+  changed();
+};
+for (const b of document.querySelectorAll('[data-fit]')) b.onclick = () => {
+  state.fit = b.dataset.fit;
+  for (const x of document.querySelectorAll('[data-fit]')) x.setAttribute('aria-pressed', String(x === b));
+  changed();
+};
+const setH = (v, from) => {
+  v = Math.max(60, Math.min(200, Math.round(+v || 120)));
+  state.height = v; if (from !== 'r') $('hRange').value = v; if (from !== 'n') $('hNum').value = v;
+  framed = false; changed();
+};
+$('hRange').oninput = (e) => setH(e.target.value, 'r');
+$('hNum').onchange = (e) => setH(e.target.value, 'n');
+$('tool').onchange = (e) => { state.tool = e.target.value; changed(); };
+$('fused').onchange = (e) => { state.fused = e.target.checked; $('dlTool').hidden = state.fused; changed(); };
+$('quality').onchange = (e) => { state.quality = e.target.value; };
+$('showTool').onchange = (e) => { toolMesh.visible = e.target.checked && !state.fused; };
+
+refresh('draft');
+</script>
+</body>
+</html>
