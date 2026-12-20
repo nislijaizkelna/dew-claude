@@ -21,7 +21,13 @@ class IBuf {
 const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
 const CORNER = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
 
-function mesh(f, bounds, h, progress) {
+// fill = { bed }: попуњава препусте одозго надоле (сваки слој се ослања на слој изнад
+// сужен за једну ћелију, тј. косина 45°, по дијагонали 55°), тако да се штампа без подршке.
+// Тада се мрежа прави у огледаном простору (z → -z), па слојеви иду одозго надоле.
+function mesh(f0, bounds0, h, progress, fill) {
+  const mir = !!fill;
+  const f = mir ? (x, y, z) => Math.max(f0(x, y, -z), fill.bed + z) : f0;
+  const bounds = mir ? [bounds0[0], bounds0[1], -bounds0[5], bounds0[3], bounds0[4], -bounds0[2]] : bounds0;
   const pad = 2 * h;
   const x0 = bounds[0] - pad, y0 = bounds[1] - pad, z0 = bounds[2] - pad;
   const nx = Math.ceil((bounds[3] + pad - x0) / h) + 1;
@@ -53,7 +59,15 @@ function mesh(f, bounds, h, progress) {
       for (let i = 0; i < nx; i++) {
         const ci = Math.min(Math.floor(i / B), cnx - 2);
         const s = far[ci + (cnx - 1) * (cj + (cny - 1) * ck)];
-        out[i + nx * j] = s !== 0 ? s * h * 2 : f(x0 + i * h, y, z);
+        if (s === 0) { out[i + nx * j] = f(x0 + i * h, y, z); continue; }
+        // далеко од површине: трилинеарно из грубе мреже (знак је сигуран)
+        const fx = i / B - ci, fy = j / B - cj, fz = k / B - ck;
+        const o = ci + cnx * (cj + cny * ck), sy = cnx, sz = cnx * cny;
+        const c00 = coarse[o] + (coarse[o + 1] - coarse[o]) * fx, c10 = coarse[o + sy] + (coarse[o + sy + 1] - coarse[o + sy]) * fx;
+        const c01 = coarse[o + sz] + (coarse[o + sz + 1] - coarse[o + sz]) * fx, c11 = coarse[o + sz + sy] + (coarse[o + sz + sy + 1] - coarse[o + sz + sy]) * fx;
+        const c0 = c00 + (c10 - c00) * fy, c1 = c01 + (c11 - c01) * fy;
+        const v = c0 + (c1 - c0) * fz;
+        out[i + nx * j] = s > 0 ? Math.max(v, h * 2) : Math.min(v, -h * 2);
       }
     }
   };
@@ -62,6 +76,47 @@ function mesh(f, bounds, h, progress) {
   let v0 = new Float32Array(nx * ny), v1 = new Float32Array(nx * ny);
   let cPrev = new Int32Array(nx * ny).fill(-1), cCur = new Int32Array(nx * ny).fill(-1);
   layer(0, v0);
+  // попуна: ланац e = слој модела сужен водоравно за дозвољени препуст (ledge, квадратни max
+  // филтер), који се слој по слој спушта сужавајући се за једну ћелију (max у 3×3 ≈ 45°,
+  // по дијагонали 55°). Резултат: модел ∪ e, сваки слој почива на слоју испод.
+  const R = mir ? Math.max(1, Math.floor((fill.ledge || 0) / h)) : 0;
+  let e0 = null, e1 = null, tmp = null, er = null;
+  const erode = (src) => {
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      let m = -Infinity;
+      for (let d = -R; d <= R; d++) { const ii = i + d; const v = (ii < 0 || ii >= nx) ? Infinity : src[ii + nx * j]; if (v > m) m = v; }
+      tmp[i + nx * j] = m;
+    }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      let m = -Infinity;
+      for (let d = -R; d <= R; d++) { const jj = j + d; const v = (jj < 0 || jj >= ny) ? Infinity : tmp[i + nx * jj]; if (v > m) m = v; }
+      er[i + nx * j] = m;
+    }
+  };
+  if (mir) {
+    e0 = new Float32Array(nx * ny); e1 = new Float32Array(nx * ny); tmp = new Float32Array(nx * ny); er = new Float32Array(nx * ny);
+    erode(v0); e0.set(er);
+  }
+  const fillLayer = (k1) => {
+    if (!mir) return;
+    const bedV = fill.bed + (z0 + k1 * h); // испод стола нема попуне
+    erode(v1);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      let g = -Infinity;
+      for (let dj = -1; dj <= 1; dj++) {
+        const jj = j + dj; if (jj < 0 || jj >= ny) { g = Infinity; break; }
+        for (let di = -1; di <= 1; di++) {
+          const ii = i + di; if (ii < 0 || ii >= nx) { g = Infinity; break; }
+          const v = e0[ii + nx * jj]; if (v > g) g = v;
+        }
+      }
+      const p = i + nx * j;
+      const ev = Math.max(Math.min(er[p], g), bedV);
+      e1[p] = ev;
+      if (ev < v1[p]) v1[p] = ev;
+    }
+    const t = e0; e0 = e1; e1 = t;
+  };
   const cv = new Float32Array(8);
   let nVert = 0;
   const quad = (a, b, c, d, flip) => {
@@ -76,6 +131,7 @@ function mesh(f, bounds, h, progress) {
 
   for (let k = 0; k < nz - 1; k++) {
     layer(k + 1, v1);
+    fillLayer(k + 1);
     cCur.fill(-1);
     const z = z0 + k * h;
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -95,7 +151,8 @@ function mesh(f, bounds, h, progress) {
         sz += CORNER[a][2] + (CORNER[b][2] - CORNER[a][2]) * t;
         n++;
       }
-      pos.push3(x0 + (i + sx / n) * h, y0 + (j + sy / n) * h, z + (sz / n) * h);
+      const pz = z + (sz / n) * h;
+      pos.push3(x0 + (i + sx / n) * h, y0 + (j + sy / n) * h, mir ? -pz : pz);
       cCur[b0] = nVert++;
     }
     // ивице у тачкастом слоју k (x и y ивице користе ћелије k-1 и k, z ивице ћелије k)
@@ -138,8 +195,9 @@ self.onmessage = (ev) => {
     const t0 = performance.now();
     const prog = (p) => self.postMessage({ id, type: 'progress', part, p });
     let m;
-    if (part === 'body') m = mesh(sc.body, sc.bodyBounds, h, prog);
-    else m = mesh(sc.tool, sc.toolBounds, h, prog);
+    const fill = opts.noSupport === false ? null : { ledge: 1.2 };
+    if (part === 'body') m = mesh(sc.body, sc.bodyBounds, h, prog, fill && { ...fill, bed: 0 });
+    else m = mesh(sc.tool, sc.toolBounds, h, prog, fill && { ...fill, bed: sc.toolBounds[2] + 1 });
     const st = stats(m);
     if (st.volume < 0) { // обрни намотај ако треба
       for (let i = 0; i < m.indices.length; i += 3) { const t = m.indices[i + 1]; m.indices[i + 1] = m.indices[i + 2]; m.indices[i + 2] = t; }

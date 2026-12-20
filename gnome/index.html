@@ -34,7 +34,9 @@ h1{margin:2px 0 0;font-size:20px;line-height:1.2}
 .back:hover{text-decoration:underline}
 fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}
 legend,.lbl{font-size:13px;font-weight:700;padding:0;margin-bottom:6px}
-.poses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.poses{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.seg2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sub{display:grid;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px}
 .chip{appearance:none;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:9px;padding:8px 6px;
   font:600 13px var(--font-ui);cursor:pointer;min-height:44px;text-align:center;line-height:1.2}
 .chip:hover{background:var(--chip)}
@@ -92,8 +94,26 @@ select{width:100%}
       <button class="chip" data-pose="A" aria-pressed="true">А<small>Класични</small></button>
       <button class="chip" data-pose="B" aria-pressed="false">Б<small>Пауза на пању</small></button>
       <button class="chip" data-pose="C" aria-pressed="false">В<small>У замаху</small></button>
+      <button class="chip" data-pose="D" aria-pressed="false">Г<small>Биста</small></button>
     </div>
   </fieldset>
+  <fieldset id="faceBox">
+    <legend>Лице</legend>
+    <div class="seg2" id="faces">
+      <button class="chip" data-face="gnome" aria-pressed="false">Патуљак<small>капа и дуга брада</small></button>
+      <button class="chip" data-face="portrait" aria-pressed="true">Портрет<small>лице по фотографији</small></button>
+    </div>
+  </fieldset>
+  <div class="sub" id="portraitOpts" hidden>
+    <label class="check"><input type="checkbox" id="capOn"> <span>Патуљачка капа (без капе се види коса и чело)</span></label>
+    <fieldset>
+      <legend>Брада</legend>
+      <div class="seg2" id="beards">
+        <button class="chip" data-beard="short" aria-pressed="true">Кратка<small>види се цело лице</small></button>
+        <button class="chip" data-beard="long" aria-pressed="false">Дуга<small>патуљачка, са брковима</small></button>
+      </div>
+    </fieldset>
+  </div>
 
   <div>
     <label class="lbl" for="hRange">Висина фигуре (без алата), mm</label>
@@ -103,12 +123,12 @@ select{width:100%}
     </div>
   </div>
 
-  <div>
+  <div class="toolOnly">
     <label class="lbl" for="tool">Алат у руци</label>
     <select id="tool"></select>
   </div>
 
-  <fieldset>
+  <fieldset class="toolOnly">
     <legend>Налегање дршке у шаци</legend>
     <div class="seg" id="fits">
       <button class="chip" data-fit="loose" aria-pressed="false">Лабаво</button>
@@ -117,8 +137,9 @@ select{width:100%}
     </div>
   </fieldset>
 
-  <label class="check"><input type="checkbox" id="fused"> <span>Алат спојен са фигуром (један део, без замене алата)</span></label>
+  <label class="check toolOnly"><input type="checkbox" id="fused"> <span>Алат спојен са фигуром (један део, без замене алата)</span></label>
 
+  <label class="check"><input type="checkbox" id="noSupport" checked> <span>Штампа без подршке (препусти се попуњавају косином од 45°)</span></label>
   <div>
     <label class="lbl" for="quality">Квалитет STL фајла</label>
     <select id="quality">
@@ -130,14 +151,14 @@ select{width:100%}
 
   <div class="btns">
     <button class="btn" id="dlBody">Преузми фигуру (STL)</button>
-    <button class="btn secondary" id="dlTool">Преузми алат (STL)</button>
+    <button class="btn secondary toolOnly" id="dlTool">Преузми алат (STL)</button>
   </div>
 
   <div class="info" id="info" aria-live="polite"></div>
 </aside>
 
 <div class="hint">Превуци да окренеш · точкић за зум · десни тастер за померање</div>
-<label class="check toggle panel-lite" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><input type="checkbox" id="showTool" checked> <span>Прикажи алат</span></label>
+<label class="check toggle panel-lite toolOnly" id="toggleTool" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><input type="checkbox" id="showTool" checked> <span>Прикажи алат</span></label>
 <div class="status" id="status" hidden><span id="statusText">Рачунам…</span><span class="bar"><i id="barFill"></i></span></div>
 
 <script type="module">
@@ -147,11 +168,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TOOLS, POSES } from './sdf.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { pose: 'A', height: 120, tool: 'axe', fit: 'normal', fused: false, quality: 'print' };
+const state = { pose: 'A', height: 120, tool: 'axe', fit: 'normal', fused: false, quality: 'print', face: 'portrait', cap: false, beard: 'short', noSupport: true };
+const NOSUP = {
+  A: 'Штампа усправно, без подршке: сви препусти су попуњени косином до 45°, капа пада низ леђа. Ситнице до ~2 mm (врх носа, копча) штампач изведе сам.',
+  B: 'Штампа усправно, без подршке: лактови належу на бутине, кићанка на раме, цепанице на плочу.',
+  C: 'Штампа усправно, без подршке: испод подигнутих руку и браде је косина, капа пада низ леђа.',
+  D: 'Штампа усправно, без подршке: груди су у купи од 45°, испод браде и ушију је косина. Најверније лице: биста од 120 mm и више.',
+};
 const NOTES = {
   A: 'Штампа усправно. Подршка само испод подигнуте руке и испод врха капе.',
   B: 'Најлакша за штампу: широка основа, подршка само испод кићанке поред уха.',
   C: 'Најзахтевнија: подршке испод капе која лети уназад и испод подигнутих руку.',
+  D: 'Штампа усправно; груди су у купи од 45°, па подршка треба само испод браде, носа и ушију. Најверније лице: биста од 120 mm и више.',
 };
 
 for (const [k, v] of Object.entries(TOOLS)) {
@@ -259,13 +287,14 @@ async function refresh(quality = 'draft') {
   for (const [id, p] of Object.entries(pending)) if (p.preview) { busy = true; delete pending[id]; }
   if (busy && !exporting) { restart('body'); restart('tool'); }
   const jobs = [build('body', opts, stepFor(quality, H, 'body'), (p) => my === gen && status('Рачунам приказ…', p), true)];
-  if (!state.fused) jobs.push(build('tool', opts, stepFor(quality, H, 'tool'), null, true));
+  if (hasTool()) jobs.push(build('tool', opts, stepFor(quality, H, 'tool'), null, true));
   try {
     const [b, t] = await Promise.all(jobs);
     if (my !== gen) return;
     setGeom(bodyMesh, b); last.body = { ...b, opts, quality };
     if (t) { setGeom(toolMesh, t); toolMesh.matrix.copy(toolMatrix(t.frame)); last.tool = { ...t, opts, quality }; }
-    toolMesh.visible = !state.fused && $('showTool').checked;
+    if (!t) last.tool = null;
+    toolMesh.visible = hasTool() && $('showTool').checked;
     showInfo(b, t);
     if (!framed) { frame(b.stats); framed = true; }
     status(null);
@@ -287,10 +316,11 @@ function showInfo(b, t) {
   const vol = s.volume / 1000;
   let html = `<div><b>Фигура:</b> ${fmt(W, 0)} × ${fmt(D, 0)} × ${fmt(Hh, 0)} mm (Ш × Д × В)</div>`;
   html += `<div><b>Запремина:</b> ${fmt(vol)} cm³ · око ${fmt(vol * 1.24 * 0.45, 0)} g PLA (15% испуне)</div>`;
-  if (!state.fused) html += `<div><b>Дршка:</b> Ø ${fmt(i.handleD, 2)} mm · рупа у шаци Ø ${fmt(i.holeD, 2)} mm</div>`;
-  if (t) { const ts = t.stats; html += `<div><b>Алат:</b> ${fmt(ts.max[0] - ts.min[0], 0)} mm дуг, штампа се положен (раван доњи део дршке)</div>`; }
-  html += `<div>${NOTES[state.pose]}</div>`;
-  if (!state.fused) html += `<div>Алат се гура кроз шаку од краја без главе.</div>`;
+  if (hasTool()) html += `<div><b>Дршка:</b> Ø ${fmt(i.handleD, 2)} mm · рупа у шаци Ø ${fmt(i.holeD, 2)} mm</div>`;
+  if (t) { const ts = t.stats; html += `<div><b>Алат:</b> ${fmt(ts.max[0] - ts.min[0], 0)} mm дуг, штампа се положен без подршке (равна доња страна дршке и главе)</div>`; }
+  html += `<div>${state.noSupport ? NOSUP[state.pose] : NOTES[state.pose]}</div>`;
+  if (hasTool()) html += `<div>Алат се гура кроз шаку од краја без главе.</div>`;
+  if (isPortrait()) html += `<div>Портрет: што је фигура већа, лице је верније (сићушне црте испод ~0,4 mm млазница не може да одштампа).</div>`;
   html += `<div class="mono">${s.tris.toLocaleString('sr-RS')} троуглова у приказу</div>`;
   $('info').innerHTML = html;
 }
@@ -322,7 +352,7 @@ function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-const fileBase = () => `patuljak-${state.pose}-${state.height}mm`;
+const fileBase = () => `patuljak-${state.pose}${isPortrait() ? '-portret' : ''}-${state.height}mm`;
 
 async function exportPart(part) {
   const btn = part === 'body' ? $('dlBody') : $('dlTool');
@@ -332,7 +362,7 @@ async function exportPart(part) {
   try {
     status(part === 'body' ? 'Правим STL фигуре…' : 'Правим STL алата…', 0);
     const m = await build(part, opts, stepFor(q, state.height, part), (p) => status(part === 'body' ? 'Правим STL фигуре…' : 'Правим STL алата…', p));
-    const name = part === 'body' ? `${fileBase()}-${state.fused ? 'sa-alatom-' + state.tool : 'figura'}.stl` : `${fileBase()}-alat-${state.tool}.stl`;
+    const name = part === 'body' ? `${fileBase()}-${state.pose === 'D' ? 'bista' : state.fused ? 'sa-alatom-' + state.tool : 'figura'}.stl` : `${fileBase()}-alat-${state.tool}.stl`;
     download(stlBlob(m), name);
     if (part === 'body' && JSON.stringify(opts) === JSON.stringify(state)) { setGeom(bodyMesh, m); showInfo(m, last.tool); }
     status(null);
@@ -345,11 +375,32 @@ $('dlTool').onclick = () => exportPart('tool');
 // ---------- контроле
 let timer = 0;
 const changed = () => { clearTimeout(timer); timer = setTimeout(() => refresh('draft'), 180); };
+const isPortrait = () => state.pose === 'D' || state.face === 'portrait';
+const hasTool = () => state.pose !== 'D' && !state.fused;
+function syncUI() {
+  const bust = state.pose === 'D';
+  for (const el of document.querySelectorAll('.toolOnly')) el.hidden = bust;
+  $('dlTool').hidden = bust || state.fused;
+  $('faceBox').hidden = bust;
+  $('portraitOpts').hidden = !isPortrait();
+  $('dlBody').textContent = bust ? 'Преузми бисту (STL)' : 'Преузми фигуру (STL)';
+}
 for (const b of document.querySelectorAll('[data-pose]')) b.onclick = () => {
   state.pose = b.dataset.pose; framed = false;
   for (const x of document.querySelectorAll('[data-pose]')) x.setAttribute('aria-pressed', String(x === b));
+  syncUI(); changed();
+};
+for (const b of document.querySelectorAll('[data-face]')) b.onclick = () => {
+  state.face = b.dataset.face; framed = false;
+  for (const x of document.querySelectorAll('[data-face]')) x.setAttribute('aria-pressed', String(x === b));
+  syncUI(); changed();
+};
+for (const b of document.querySelectorAll('[data-beard]')) b.onclick = () => {
+  state.beard = b.dataset.beard;
+  for (const x of document.querySelectorAll('[data-beard]')) x.setAttribute('aria-pressed', String(x === b));
   changed();
 };
+$('capOn').onchange = (e) => { state.cap = e.target.checked; framed = false; changed(); };
 for (const b of document.querySelectorAll('[data-fit]')) b.onclick = () => {
   state.fit = b.dataset.fit;
   for (const x of document.querySelectorAll('[data-fit]')) x.setAttribute('aria-pressed', String(x === b));
@@ -363,10 +414,12 @@ const setH = (v, from) => {
 $('hRange').oninput = (e) => setH(e.target.value, 'r');
 $('hNum').onchange = (e) => setH(e.target.value, 'n');
 $('tool').onchange = (e) => { state.tool = e.target.value; changed(); };
-$('fused').onchange = (e) => { state.fused = e.target.checked; $('dlTool').hidden = state.fused; changed(); };
+$('fused').onchange = (e) => { state.fused = e.target.checked; syncUI(); changed(); };
 $('quality').onchange = (e) => { state.quality = e.target.value; };
-$('showTool').onchange = (e) => { toolMesh.visible = e.target.checked && !state.fused; };
-
+$('noSupport').onchange = (e) => { state.noSupport = e.target.checked; changed(); };
+$('showTool').onchange = (e) => { toolMesh.visible = e.target.checked && hasTool(); };
+syncUI();
+window.__dbg.refresh = refresh;
 refresh('draft');
 </script>
 </body>

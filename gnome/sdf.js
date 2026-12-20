@@ -2,80 +2,8 @@
 // Координате: Z навише, лице гледа ка -Y, јединице модела = mm при референтној величини.
 // Све што се штампа преводи се у праве милиметре: f_real(p) = S * f_model(p / S).
 
-const TAU = Math.PI * 2;
-const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-const hypot2 = (a, b) => Math.sqrt(a * a + b * b);
-const hypot3 = (a, b, c) => Math.sqrt(a * a + b * b + c * c);
-
-function smin(a, b, k) {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - h * h * k * 0.25;
-}
-function smax(a, b, k) { return -smin(-a, -b, k); }
-
-function sphere(x, y, z, cx, cy, cz, r) { return hypot3(x - cx, y - cy, z - cz) - r; }
-
-function ellipsoid(px, py, pz, rx, ry, rz) {
-  const ax = px / rx, ay = py / ry, az = pz / rz;
-  const k0 = hypot3(ax, ay, az);
-  const k1 = hypot3(ax / rx, ay / ry, az / rz);
-  if (k1 < 1e-9) return -Math.min(rx, ry, rz);
-  return k0 * (k0 - 1) / k1;
-}
-function ell(x, y, z, cx, cy, cz, rx, ry, rz) { return ellipsoid(x - cx, y - cy, z - cz, rx, ry, rz); }
-
-// Ротирани елипсоид: оса окренута око Y (нагиб у XZ равни) и око Z.
-function makeEll(cx, cy, cz, rx, ry, rz, rotY = 0, rotZ = 0) {
-  const cy_ = Math.cos(rotY * Math.PI / 180), sy = Math.sin(rotY * Math.PI / 180);
-  const cz_ = Math.cos(rotZ * Math.PI / 180), sz = Math.sin(rotZ * Math.PI / 180);
-  // осе: прво ротација око Y, затим око Z
-  const ux = [cy_ * cz_, cy_ * sz, -sy];
-  const uy = [-sz, cz_, 0];
-  const uz = [sy * cz_, sy * sz, cy_];
-  return (x, y, z) => {
-    const dx = x - cx, dy = y - cy, dz = z - cz;
-    return ellipsoid(dx * ux[0] + dy * ux[1] + dz * ux[2], dx * uy[0] + dy * uy[1] + dz * uy[2], dx * uz[0] + dy * uz[1] + dz * uz[2], rx, ry, rz);
-  };
-}
-
-// Сужена капсула (r1 на a, r2 на b)
-function tcap(x, y, z, ax, ay, az, bx, by, bz, r1, r2) {
-  const pax = x - ax, pay = y - ay, paz = z - az;
-  const bax = bx - ax, bay = by - ay, baz = bz - az;
-  const t = clamp((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0, 1);
-  return hypot3(pax - bax * t, pay - bay * t, paz - baz * t) - (r1 + (r2 - r1) * t);
-}
-function cap(x, y, z, a, b, r) { return tcap(x, y, z, a[0], a[1], a[2], b[0], b[1], b[2], r, r); }
-
-function torusZ(x, y, z, cx, cy, cz, R, r) {
-  const q = hypot2(x - cx, y - cy) - R;
-  return hypot2(q, z - cz) - r;
-}
-
-function rbox(px, py, pz, hx, hy, hz, r) {
-  const qx = Math.abs(px) - hx + r, qy = Math.abs(py) - hy + r, qz = Math.abs(pz) - hz + r;
-  const o = hypot3(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0));
-  return o + Math.min(Math.max(qx, Math.max(qy, qz)), 0) - r;
-}
-function box2(px, py, hx, hy, r) {
-  const qx = Math.abs(px) - hx + r, qy = Math.abs(py) - hy + r;
-  return hypot2(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-}
-
-// троугаони жлеб: 1 у средини линије, 0 даље од w
-function groove(t, period, w, offset = 0) {
-  let m = (t - offset) % period; if (m < 0) m += period;
-  const d = Math.min(m, period - m);
-  return d < w ? 1 - d / w : 0;
-}
-const fract = (v) => v - Math.floor(v);
-
-const norm = (v) => { const l = hypot3(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+import { TAU, clamp, hypot2, hypot3, smin, smax, sphere, ellipsoid, ell, makeEll, tcap, cap, torusZ, rbox, box2, groove, fract, norm, dot, cross, sub, add, mul } from './geom.js';
+import { makePortrait, placeHead } from './portrait.js';
 
 export const TOOLS = {
   axe: 'Секира',
@@ -90,6 +18,7 @@ export const POSES = {
   A: { name: 'Класични дрвосеча', natH: 118.8 },
   B: { name: 'Пауза на пању', natH: 95.1 },
   C: { name: 'У замаху', natH: 103.5 },
+  D: { name: 'Биста', natH: 200 },
 };
 
 export const FITS = { tight: 0.20, normal: 0.30, loose: 0.45 }; // радијални зазор у mm
@@ -173,6 +102,14 @@ function makeCap(P, T) {
   };
 }
 
+// Капа пада низ потиљак и кићанка належе на леђа/раме (штампа без подршке).
+// Тачке су у свету; w = колико тачка прати померање капе на већој (портретној) глави.
+// capPart се рачуна у координатама померене капе, па се тачке враћају за (1 - w)·померај.
+function drape(pts, sh) {
+  return pts.map(([x, y, z, r, w]) => [x - sh[0] * (1 - w), y - sh[1] * (1 - w), z - sh[2] * (1 - w), r]);
+}
+const unshift = (p, sh) => [p[0] - sh[0], p[1] - sh[1], p[2] - sh[2]];
+
 function pompom(x, y, z, c, r, T) {
   const d = sphere(x, y, z, c[0], c[1], c[2], r);
   if (d > 2) return d;
@@ -253,7 +190,7 @@ function fist(x, y, z, F, w, r, T) {
 // ---------------------------------------------------------------- алати
 // Локалне осе: a уз дршку (глава на aMax), b = смер сечива, c = w × e.
 
-function toolSDF(kind, a, b, c, P, T) {
+function toolSDF(kind, a, b, c, P, T, flat = false) {
   const { aMin, aMax, rh } = P;
   // дршка: капсула од aMin до aMax
   const ta = clamp(a, aMin, aMax);
@@ -261,6 +198,8 @@ function toolSDF(kind, a, b, c, P, T) {
   // текстура дрвета (плитки уздужни жлебови)
   if (d < 0.6) d += T.wood * groove(Math.atan2(c, b) * rh, T.woodP, T.woodP * 0.3);
   const ah = a - aMax;
+  // за штампу положеног алата: глава испод средње равни иде право доле до стола (без препуста)
+  if (flat && c < 0) c = 0;
   if (kind === 'axe') {
     const eye = rbox(ah + 0.5, b, c, 4.0, 2.8, rh + 0.6, 0.8);
     const bb = clamp(b, 0, 11.5);
@@ -328,14 +267,14 @@ function poseA(T, P) {
   T.browL = brows.browL; T.browR = brows.browR;
   const mL = makeEll(h[0] - 5.6, h[1] - 13.2, h[2] - 6.6, 6.6, 2.8, 2.5, -22, -12);
   const mR = makeEll(h[0] + 5.6, h[1] - 13.2, h[2] - 6.6, 6.6, 2.8, 2.5, 22, 12);
-  const capF = makeCap([
-    [0, -2, 84, 13.2], [0.5, 0, 93, 11.6], [2, 3, 101, 9.2], [5, 7, 108, 6.6],
-    [9, 11, 113, 4.4], [13, 15, 115, 2.8], [16, 18, 113, 2.0]], T);
-  const pom = [17.5, 19.5, 110.6];
+  const capF = makeCap(drape([
+    [0, -2, 84, 13.2, 1], [0.5, 0, 93, 11.6, 1], [2, 4, 100, 9.2, 1], [4, 9, 103, 6.8, 1],
+    [6, 13, 100, 5.0, 0.8], [7.5, 15, 93, 3.8, 0.5], [8.5, 15.5, 85, 3.0, 0.25], [9, 14, 74, 2.6, 0.05]], P.capShift), T);
+  const pom = unshift([9, 11.5, 66.5], P.capShift);
   // закрпа на капи
   const pc = [-4.9, -6.6, 98], pn = norm([-0.6, -0.8, 0.05]);
   const pu = norm(cross([0, 0, 1], pn)), pv = cross(pn, pu);
-  const SR = [-14, 1, 64], ER = [-21, -3, 54], FR = P.G, SL = [14, 1, 64], EL = [22, 2, 52], HL = [16.5, -8.5, 43.5];
+  const SR = [-14, 1, 64], ER = [-21, -3, 54], FR = P.G, SL = [14, 1, 64], EL = [21, 1, 52], HL = [13.5, -9, 45];
 
   return (x, y, z) => {
     // пањ
@@ -360,7 +299,7 @@ function poseA(T, P) {
     const belt = Math.max(torso - T.layer * 1.4, Math.abs(z - 41) - 2.1);
     d = Math.min(d, belt);
     let buckle = rbox(x, y + 12.9, z - 41, 3.1, 1.0, 2.7, 0.5);
-    buckle = Math.max(buckle, -rbox(x, y + 12.9, z - 41, 1.9, 3, 1.5, 0.3));
+    buckle = Math.max(buckle, -rbox(x, y + 13.9, z - 41, 1.9, 0.55, 1.5, 0.3)); // плитко удубљење, без моста
     d = Math.min(d, buckle);
     // трегери + дугмад
     const strap = Math.max(torso - T.layer, Math.max(Math.abs(Math.abs(x) - 6.6) - 1.6, Math.max(43 - z, z - 70)));
@@ -374,16 +313,25 @@ function poseA(T, P) {
     d = smin(d, arms, 2.5);
     d = smin(d, fist(x, y, z, FR, P.w, P.fistR, T), 1.0);
     d = smin(d, fist(x, y, z, HL, [0, 0, 1], 4.8, T), 1.0);
-    // брада + плетеница
-    let beard = smin(ell(x, y, z, 0, -11, 62, 14, 9, 15), ell(x, y, z, 0, -13, 50, 10, 7, 12), 4);
-    for (let i = 0; i < 4; i++) beard = smin(beard, sphere(x, y, z, (i % 2 ? 0.9 : -0.9), -15.6, 41 - i * 3.0, 2.7 - i * 0.18), 0.9);
-    if (beard < 1.5) beard += beardStrands(x, y, z, 0, -2, T);
-    beard = Math.min(beard, torusZ(x, y, z, 0, -15.6, 29.8, 1.9, 1.0));
-    beard = smin(beard, sphere(x, y, z, 0, -15.6, 27.6, 1.8), 0.6);
-    d = smin(d, beard, 1.6);
-    // глава, бркови
-    d = smin(d, head(x, y, z, h, T, 'open'), 1.5);
-    d = smin(d, moustache(x, y, z, h, T, mL, mR), 1.0);
+    if (P.portrait) {
+      d = smin(d, P.portrait(x, y, z), 1.6);
+    } else {
+      // брада + плетеница
+      let beard = smin(ell(x, y, z, 0, -11, 62, 14, 9, 15), ell(x, y, z, 0, -13, 50, 10, 7, 12), 4);
+      // плетеница належе на стомак
+      for (let i = 0; i < 3; i++) beard = smin(beard, sphere(x, y, z, (i % 2 ? 0.9 : -0.9), -14.6 + i * 1.7, 41.5 - i * 1.9, 2.6 - i * 0.2), 0.9);
+      if (beard < 1.5) beard += beardStrands(x, y, z, 0, -2, T);
+      beard = Math.min(beard, torusZ(x, y, z, 0, -10.6, 36.9, 1.7, 0.9));
+      beard = smin(beard, sphere(x, y, z, 0, -9.6, 35.6, 1.5), 0.6);
+      d = smin(d, beard, 1.6);
+      // глава, бркови
+      d = smin(d, head(x, y, z, h, T, 'open'), 1.5);
+      d = smin(d, moustache(x, y, z, h, T, mL, mR), 1.0);
+    }
+    if (P.cap) d = smin(d, capPart(x - P.capShift[0], y - P.capShift[1], z - P.capShift[2]), 1.0);
+    return d;
+  };
+  function capPart(x, y, z) {
     // капа
     let c = capF(x, y, z);
     c = Math.max(c, 83.5 - z);
@@ -402,10 +350,8 @@ function poseA(T, P) {
       if (Math.abs(e) < T.stitchW && Math.sin((ur + vr) * TAU / T.stitchP) > 0) patch += T.stitch;
       c = Math.min(c, patch);
     }
-    c = Math.min(c, brimD, pompom(x, y, z, pom, 4.2, T));
-    d = smin(d, c, 1.0);
-    return d;
-  };
+    return Math.min(c, brimD, pompom(x, y, z, pom, 4.2, T));
+  }
 }
 
 function poseB(T, P) {
@@ -414,17 +360,17 @@ function poseB(T, P) {
   T.browL = brows.browL; T.browR = brows.browR;
   const mL = makeEll(h[0] - 5.8, h[1] - 13.2, h[2] - 6.6, 7.0, 2.9, 2.6, -28, -10);
   const mR = makeEll(h[0] + 5.8, h[1] - 13.2, h[2] - 6.6, 7.0, 2.9, 2.6, 28, 10);
-  const capF = makeCap([
-    [0, -3, 70.5, 13.2], [1, -2, 79, 11.2], [4, -3, 85, 8.6], [10, -6, 88, 6.2],
-    [16, -9, 85.5, 4.4], [19, -11, 79.5, 3.0]], T);
-  const pom = [20, -12, 74.6];
+  const capF = makeCap(drape([
+    [0, -3, 70.5, 13.2, 1], [1, -2, 79, 11.2, 1], [4, -3, 85, 8.6, 1], [10, -6, 87, 6.2, 0.85],
+    [15.5, -7, 83, 4.6, 0.6], [18, -6.5, 75, 3.6, 0.3], [18, -5, 66, 3.0, 0.05]], P.capShift), T);
+  const pom = unshift([17, -3, 59.5], P.capShift);
   const FL = P.G, FR = add(P.G, mul(P.w, P.grip2));
-  const SL = [-15, 0, 54], EL = [-19.5, -10, 45], SR = [15, 0, 54], ER = [19.5, -10, 45];
+  const SL = [-15, 0, 54], EL = [-14, -13, 42.5], SR = [15, 0, 54], ER = [14, -13, 42.5]; // лактови на бутинама
   return (x, y, z) => {
     let d = plate(x, y, z, 2, -6, 37, 31, 4, T);
     d = Math.min(d, stump(x, y, z, 0, 4, 17, 16, 28, T));
     // цепанице
-    const logs = [[26, 8, 9.2, 5.2], [37, 7, 8.8, 4.8], [31.5, 8.5, 17.6, 4.6]];
+    const logs = [[22, 8, 9.2, 5.2], [33, 7, 8.8, 4.8], [27.5, 8.5, 17.6, 4.6]];
     for (const L of logs) {
       let lg = Math.max(hypot2(x - L[0], z - L[2]) - L[3], Math.abs(y - L[1]) - 7.5);
       lg = smax(lg, Math.abs(y - L[1]) - 7.5, 1.0);
@@ -470,6 +416,12 @@ function poseB(T, P) {
     body = smin(body, smin(upper, fore, 1.0), 2.5);
     body = smin(body, fist(x, y, z, FL, P.w, P.fistR, T), 1.0);
     body = smin(body, fist(x, y, z, FR, P.w, P.fistR, T), 1.0);
+    if (P.portrait) body = smin(body, P.portrait(x, y, z), 1.6);
+    else body = gnomeHead(body, x, y, z);
+    if (P.cap) body = smin(body, capPart(x - P.capShift[0], y - P.capShift[1], z - P.capShift[2]), 1.0);
+    return smin(body, d, 1.5);
+  };
+  function gnomeHead(body, x, y, z) {
     // брада: широка, таласаста
     let beard = smin(ell(x, y, z, 0, -10.5, 49, 16, 8.5, 13), ell(x, y, z, 0, -12, 38.5, 13, 7, 8), 4);
     if (beard < 2) {
@@ -478,15 +430,15 @@ function poseB(T, P) {
     }
     body = smin(body, beard, 1.6);
     body = smin(body, head(x, y, z, h, T, 'closed'), 1.5);
-    body = smin(body, moustache(x, y, z, h, T, mL, mR), 1.0);
+    return smin(body, moustache(x, y, z, h, T, mL, mR), 1.0);
+  }
+  function capPart(x, y, z) {
     // капа са крзненим рубом
     let c = Math.max(capF(x, y, z), 69.5 - z);
     let fur = torusZ(x, y, z, 0, -3, 71, 12.6, 3.5);
     if (fur < 1) fur += T.fur * (0.5 + 0.5 * Math.sin(Math.atan2(y + 3, x) * 34 + Math.sin(z * 2.0) * 1.5));
-    c = Math.min(c, fur, pompom(x, y, z, pom, 4.3, T));
-    body = smin(body, c, 1.0);
-    return smin(body, d, 1.5);
-  };
+    return Math.min(c, fur, pompom(x, y, z, pom, 4.3, T));
+  }
 }
 
 function poseC(T, P) {
@@ -495,12 +447,14 @@ function poseC(T, P) {
   T.browL = brows.browL; T.browR = brows.browR;
   const mL = makeEll(h[0] - 5.6, h[1] - 13.2, h[2] - 6.6, 6.8, 2.8, 2.5, -12, -12);
   const mR = makeEll(h[0] + 5.6, h[1] - 13.2, h[2] - 6.6, 6.8, 2.8, 2.5, 12, 12);
-  const capF = makeCap([
-    [0, -1, 80, 13.2], [-1, 3, 87.5, 11.0], [-4, 9, 92.5, 8.6], [-9, 15, 95.5, 6.2],
-    [-15, 20, 96.5, 4.4], [-21, 24, 95.5, 2.9]], T);
-  const pom = [-25, 26, 94.5];
+  const capF = makeCap(drape([
+    [0, -1, 80, 13.2, 1], [-1, 3, 87.5, 11.0, 1], [-4, 9, 92.5, 8.6, 1], [-8, 14, 93, 6.4, 0.8],
+    [-11, 16.5, 87, 4.8, 0.5], [-12, 16, 79, 3.6, 0.25], [-12, 14, 72, 3.0, 0.05]], P.capShift), T);
+  const pom = unshift([-11, 11, 66.5], P.capShift);
   const FR = P.G, FL = add(P.G, mul(P.w, P.grip2));
-  const SR = [-13.5, 1, 64], ER = [-17.5, -4, 79], SL = [13.5, 1, 64], EL = [15, -2, 82];
+  const SR = [-13.5, 1, 64], SL = [13.5, 1, 64];
+  // са портретном главом руке су подигнуте више (изнад темена)
+  const ER = P.portrait ? [-18.5, -6, 89] : [-17.5, -4, 79], EL = P.portrait ? [16.5, -5, 92] : [15, -2, 82];
   const pc = [-11.4, -6.0, 22], pn = norm([-0.25, -1, 0]);
   const pu = norm(cross([0, 0, 1], pn)), pv = cross(pn, pu);
   return (x, y, z) => {
@@ -552,87 +506,218 @@ function poseC(T, P) {
     body = smin(body, arms, 2.5);
     body = smin(body, fist(x, y, z, FR, P.w, P.fistR, T), 1.0);
     body = smin(body, fist(x, y, z, FL, P.w, P.fistR, T), 1.0);
-    // брада у два праменa
-    let beard = ell(x, y, z, 1, -9.5, 61, 13, 8, 10);
-    beard = smin(beard, tcap(x, y, z, -2, -14, 57, 2.5, -15.5, 43, 4.8, 1.6), 3);
-    beard = smin(beard, tcap(x, y, z, 5, -13, 57, 14, -14.5, 46, 4.8, 1.6), 3);
-    if (beard < 1.5) beard += beardStrands(x, y, z, 2, -2, T);
-    body = smin(body, beard, 1.6);
-    body = smin(body, head(x, y, z, h, T, 'angry'), 1.5);
-    body = smin(body, moustache(x, y, z, h, T, mL, mR), 1.0);
-    let c = Math.max(capF(x, y, z), 79 - z);
-    const brim = torusZ(x, y, z, 0, -1, 80.7, 12.6, 2.8);
-    const brimD = brim < 1 ? brim + T.rib * groove(Math.atan2(y + 1, x) * 12.6, T.ribP, T.ribP * 0.3) : brim;
-    c = Math.min(c, brimD, pompom(x, y, z, pom, 4.4, T));
-    body = smin(body, c, 1.0);
+    if (P.portrait) {
+      body = smin(body, P.portrait(x, y, z), 1.6);
+    } else {
+      // брада у два праменa
+      let beard = ell(x, y, z, 1, -9.5, 61, 13, 8, 10);
+      beard = smin(beard, tcap(x, y, z, -2, -14, 57, 2.5, -15.5, 43, 4.8, 1.6), 3);
+      beard = smin(beard, tcap(x, y, z, 5, -13, 57, 14, -14.5, 46, 4.8, 1.6), 3);
+      if (beard < 1.5) beard += beardStrands(x, y, z, 2, -2, T);
+      body = smin(body, beard, 1.6);
+      body = smin(body, head(x, y, z, h, T, 'angry'), 1.5);
+      body = smin(body, moustache(x, y, z, h, T, mL, mR), 1.0);
+    }
+    if (P.cap) body = smin(body, capPart(x - P.capShift[0], y - P.capShift[1], z - P.capShift[2]), 1.0);
     return smin(d, body, 1.2);
   };
+  function capPart(x, y, z) {
+    const c = Math.max(capF(x, y, z), 79 - z);
+    const brim = torusZ(x, y, z, 0, -1, 80.7, 12.6, 2.8);
+    const brimD = brim < 1 ? brim + T.rib * groove(Math.atan2(y + 1, x) * 12.6, T.ribP, T.ribP * 0.3) : brim;
+    return Math.min(c, brimD, pompom(x, y, z, pom, 4.4, T));
+  }
 }
+
+// Биста: портретна глава на раменима, кошуља на коцке, трегери, пањ као постоље.
+const BUST_K = 4, BUST_OZ = 144;
+const bw = (lx, ly, lz) => [lx * BUST_K, ly * BUST_K, BUST_OZ + lz * BUST_K];
+function poseD(T, P) {
+  const capF = makeCap([
+    [0, 0.6, 6.6, 7.6], [0, 1.3, 9.6, 6.9], [0.4, 2.4, 12.6, 5.4], [1.8, 4.4, 15.0, 3.8],
+    [4.0, 6.8, 16.2, 2.5], [6.4, 8.6, 15.4, 1.6], [7.6, 9.4, 13.4, 1.1]].map((q) => [...bw(q[0], q[1], q[2]), q[3] * BUST_K]), T);
+  const pom = bw(7.9, 9.7, 12.0);
+  const brimC = bw(0, 0.6, 6.7);
+  const capCY = brimC[1];
+  const SQ = 0.83; // капа је издужена напред-назад као глава
+  const collarF = (ax, z) => Math.max(Math.max(-(z - 62) * 0.8 - (ax - 30) * 0.6, (z - 88) * 0.97 - (ax - 4) * 0.24), ax * 0.1 - (z - 62) * 0.99 - 0.0);
+  return (x, y, z) => {
+    const ax = Math.abs(x);
+    // пањ
+    let d = stump(x, y, z, 0, 6, 48, 44, 24, T);
+    // груди и рамена у купи од 45° (без подршке)
+    let torso = smin(ell(x, y, z, 0, 6, 58, 62, 34, 34), tcap(ax, y, z, 12, 8, 82, 54, 10, 70, 15, 17), 10);
+    const cone = (hypot2(x, (y - 6) * 1.3) - 26 - (z - 24)) * 0.7;
+    torso = smax(torso, cone, 4);
+    torso = smax(torso, 18 - z, 2);
+    let shirt = torso;
+    if (shirt < 1.5) shirt += plaid(x, z, T);
+    let body = shirt;
+    // крагна: прстен око врата + два шиљка напред
+    const neckR = hypot2(x, (y - 7) * 1.05);
+    let collar = Math.max(Math.abs(neckR - 25.5) - 2.6, Math.abs(z - 83) - 6.5);
+    collar = Math.max(collar, -(y - 7) - 18 + (z - 77) * 0.2 * 0);
+    body = smin(body, collar, 1.0);
+    if (y < 0 && z > 56 && z < 92) {
+      let flap = smax(torso - T.layer * 2.2, -torso - 1.5, 0.5);
+      flap = Math.max(flap, collarF(ax, z));
+      body = Math.min(body, flap);
+    }
+    // трегери и дугмад
+    if (z < 86) {
+      const strap = Math.max(torso - T.layer, Math.abs(ax - 26 + (z - 30) * 0.12) - 4.2);
+      body = Math.min(body, Math.max(strap, 18 - z));
+      body = Math.min(body, Math.max(ell(x, y, z, 0, -26.4, 58, 1.9, 1.1, 1.9), torso - 1.0), Math.max(ell(x, y, z, 0, -27.3, 44, 1.9, 1.1, 1.9), torso - 1.0));
+    }
+    d = smin(d, body, 3);
+    d = smin(d, P.portrait(x, y, z), 2.5);
+    if (P.cap) {
+      const yq = capCY + (y - capCY) * SQ;
+      let c = Math.max(capF(x, yq, z), brimC[2] - 2 - z);
+      const q = hypot2(x / 30.5, (y - capCY) / 36.5);
+      let brim = hypot2((q - 1) * 30.5, z - brimC[2]) - 5.6;
+      if (brim < 1) brim += T.rib * 1.5 * groove(Math.atan2(y - capCY, x) * 30, T.ribP * 2, T.ribP * 0.6);
+      c = Math.min(c, brim, pompom(x, y, z, pom, 6.5, T));
+      d = smin(d, c, 1.5);
+    }
+    return d;
+  };
+}
+
+// Где седи портретна глава у свакој пози: O = центар у јединицама модела, k = јединица по cm.
+const PORTRAIT_PLACE = {
+  A: { O: [0, -2, 86], k: 1.55, capShift: [0, 0.5, 11.85], dz: 14 },
+  B: { O: [0, -3, 77], k: 1.55, capShift: [0, 0.5, 16.85], dz: 16 },
+  C: { O: [0, -2, 87], k: 1.55, capShift: [0, -0.5, 17.15], dz: 34, G: [-5, -13, 108] },
+  D: { O: [0, 0, BUST_OZ], k: BUST_K, capShift: [0, 0, 0], dz: 0 },
+};
 
 // ---------------------------------------------------------------- сцена
 
 const POSE_FRAMES = {
+  D: null,
   A: { G: [-15, -12, 56], dir: [-2, 16, 15], aMin: -7, aMax: 26, grip2: 0, eDir: [-1, -0.2, 0] },
   B: { G: [-12.5, -23.5, 42], dir: [1, 0, 0], aMin: -7, aMax: 34, grip2: 25 },
   C: { G: [-5, -9, 94], dir: [9, 1, 4], aMin: -8, aMax: 30, grip2: 9.9 },
 };
 
 export const BOUNDS = {
+  D: [-72, -56, -1, 72, 62, 226],
   A: [-36, -33, -1, 36, 33, 121],
   B: [-40, -40, -1, 42, 28, 99],
   C: [-38, -36, -1, 46, 34, 108],
 };
 
+const natCache = new Map();
+// Права висина модела (без алата): прати колоне одозго док не наиђе на површину.
+function measureTop(f, bb) {
+  let best = bb[2];
+  for (let x = bb[0]; x <= bb[3]; x += 1.0) {
+    for (let y = bb[1]; y <= bb[4]; y += 1.0) {
+      let z = bb[5];
+      for (let i = 0; i < 200 && z > best; i++) {
+        const d = f(x, y, z);
+        if (d < 0.02) { best = z; break; }
+        z -= Math.max(d * 0.9, 0.05);
+      }
+    }
+  }
+  return best;
+}
+
 export function makeScene(opts) {
   const pose = opts.pose || 'A';
   const H = opts.height || 120;
-  const S = H / POSES[pose].natH;
+  const portrait = pose === 'D' || opts.face === 'portrait';
+  const PL = portrait ? PORTRAIT_PLACE[pose] : null;
+  const capOn = !portrait || !!opts.cap;
+  const beard = opts.beard === 'long' ? 'long' : 'short';
   const kind = opts.tool || 'axe';
   const clear = FITS[opts.fit || 'normal'];
-  const fused = !!opts.fused;
+  const fused = pose !== 'D' && !!opts.fused;
+  const bb = BOUNDS[pose].slice();
+  if (PL) bb[5] += PL.dz;
 
-  // минималне мере у правим mm → јединице модела
-  const m = (ref, minReal) => Math.max(ref, minReal / S);
-  const T = {
-    round: 1.2, chamfer: m(0.8, 0.8),
-    bark: m(0.7, 0.5), barkN: 22, ring: m(0.4, 0.35), ringP: m(2.6, 1.6), ringW: m(0.5, 0.45),
-    knit: m(0.35, 0.3), knitCols: 26, knitRow: m(1.7, 1.2),
-    rib: m(0.45, 0.35), ribP: m(1.5, 1.1),
-    hair: m(0.5, 0.35), strand: m(1.7, 1.2), strandM: m(1.2, 0.9),
-    plaid: m(0.45, 0.35), plaidP: m(5.5, 3.5), plaidW: m(0.45, 0.4),
-    seam: m(0.35, 0.3), seamW: m(0.35, 0.35), layer: m(0.65, 0.5),
-    stitch: m(0.4, 0.3), stitchW: m(0.35, 0.3), stitchP: m(1.3, 1.0),
-    finger: m(0.5, 0.35), fingerW: m(0.4, 0.35),
-    fluff: m(0.45, 0.35), fluffF: 2.2 * Math.min(1, S),
-    fur: m(0.55, 0.4), wool: m(0.2, 0.18), woolF: 3.0 * Math.min(1, S),
-    twill: m(0.3, 0.28), twillP: m(2.0, 1.4),
-    eye: m(1.5, 1.0),
-    wood: m(0.18, 0.15), woodP: m(1.4, 1.0),
-    minPlate: m(1.0, 1.0) * 0.5 + 0.0, minTip: m(0.6, 0.5), minRod: m(0.8, 0.7),
-    tooth: m(1.3, 0.9), window: m(0.6, 0.5),
-  };
-  T.minPlate = Math.max(0.6, 0.6 / S); // половина дебљине плоча (≥ 1.2 mm укупно)
+  const PF0 = POSE_FRAMES[pose];
+  const PF = PF0 && PL && PL.G ? { ...PF0, G: PL.G } : PF0;
 
-  const PF = POSE_FRAMES[pose];
-  const rhReal = Math.max(1.7, 0.0175 * H);
-  const rh = rhReal / S;
-  const holeR = (rhReal + clear) / S;
-  const w = norm(PF.dir);
-  const down = [0, 0, -1];
-  const eRef = (PF.eDir && kind !== 'lantern') ? PF.eDir : down;
-  const e = norm(sub(eRef, mul(w, dot(eRef, w))));
-  const cv = cross(w, e);
-  const cutReal = rhReal * 0.6;
-  const P = {
-    G: PF.G, w, e, c: cv, aMin: PF.aMin, aMax: PF.aMax, grip2: PF.grip2,
-    rh, fistR: Math.max(5.0, holeR + 1.6 / S),
-    lanternC: 3.3 + 0.6 - (cutReal / S) * 0, // фењер издигнут да буде цео изнад равни сечења
-  };
-  P.lanternC = 3.3 - cutReal / S + 0.2;
+  function build(S) {
+    // минималне мере у правим mm → јединице модела
+    const m = (ref, minReal) => Math.max(ref, minReal / S);
+    const T = {
+      round: 1.2, chamfer: m(0.8, 0.8),
+      bark: m(0.7, 0.5), barkN: 22, ring: m(0.4, 0.35), ringP: m(2.6, 1.6), ringW: m(0.5, 0.45),
+      knit: m(0.35, 0.3), knitCols: 26, knitRow: m(1.7, 1.2),
+      rib: m(0.45, 0.35), ribP: m(1.5, 1.1),
+      hair: m(0.5, 0.35), strand: m(1.7, 1.2), strandM: m(1.2, 0.9),
+      plaid: m(0.45, 0.35), plaidP: m(5.5, 3.5), plaidW: m(0.45, 0.4),
+      seam: m(0.35, 0.3), seamW: m(0.35, 0.35), layer: m(0.65, 0.5),
+      stitch: m(0.4, 0.3), stitchW: m(0.35, 0.3), stitchP: m(1.3, 1.0),
+      finger: m(0.5, 0.35), fingerW: m(0.4, 0.35),
+      fluff: m(0.45, 0.35), fluffF: 2.2 * Math.min(1, S),
+      fur: m(0.55, 0.4), wool: m(0.2, 0.18), woolF: 3.0 * Math.min(1, S),
+      twill: m(0.3, 0.28), twillP: m(2.0, 1.4),
+      eye: m(1.5, 1.0),
+      wood: m(0.18, 0.15), woodP: m(1.4, 1.0),
+      minPlate: Math.max(0.6, 0.6 / S), minTip: m(0.6, 0.5), minRod: m(0.8, 0.7),
+      tooth: m(1.3, 0.9), window: m(0.6, 0.5),
+    };
+    if (pose === 'D') {
+      // биста је крупна: шара и плетиво сразмерно већи
+      for (const key of ['plaidP', 'plaidW', 'plaid', 'knitRow', 'knit', 'ribP', 'rib', 'barkN']) T[key] *= key === 'barkN' ? 1.6 : 2.2;
+      T.chamfer = Math.max(T.chamfer, 2.5);
+    }
+    const P = { cap: capOn, capShift: PL ? PL.capShift : [0, 0, 0], portrait: null };
+    if (PL) {
+      const ph = makePortrait({ mpc: PL.k * S, beard });
+      P.portrait = placeHead(ph.head, PL.O, PL.k);
+    }
+    if (pose === 'D') return { T, P, bodyM: poseD(T, P), rhReal: 0, rh: 0, holeR: 0 };
+    const rhReal = Math.max(1.7, 0.0175 * H);
+    const rh = rhReal / S;
+    const holeR = (rhReal + clear) / S;
+    const w = norm(PF.dir);
+    const down = [0, 0, -1];
+    const eRef = (PF.eDir && kind !== 'lantern') ? PF.eDir : down;
+    const e = norm(sub(eRef, mul(w, dot(eRef, w))));
+    const cv = cross(w, e);
+    const cutReal = rhReal * 0.6;
+    Object.assign(P, {
+      G: PF.G, w, e, c: cv, aMin: PF.aMin, aMax: PF.aMax, grip2: PF.grip2,
+      rh, fistR: Math.max(5.0, holeR + 1.6 / S),
+      lanternC: 3.3 - cutReal / S + 0.2, // фењер издигнут да буде цео изнад равни сечења
+    });
+    const bodyM = pose === 'A' ? poseA(T, P) : pose === 'B' ? poseB(T, P) : poseC(T, P);
+    return { T, P, bodyM, rhReal, rh, holeR, cutReal };
+  }
 
-  const bodyM = pose === 'A' ? poseA(T, P) : pose === 'B' ? poseB(T, P) : poseC(T, P);
+  // висина у јединицама модела, измерена једном по варијанти (без алата)
+  let natH = POSES[pose].natH;
+  {
+    const key = [pose, portrait, capOn, beard].join('|');
+    if (!natCache.has(key)) {
+      const probe = build(H / natH);
+      natCache.set(key, measureTop(probe.bodyM, bb));
+    }
+    natH = natCache.get(key);
+  }
+  const S = H / natH;
+  const B = build(S);
+  const { T, P, bodyM } = B;
+
+  if (pose === 'D') {
+    return {
+      S, pose, kind: null, fused: false,
+      body: (x, y, z) => S * bodyM(x / S, y / S, z / S),
+      bodyBounds: bb.map((v) => v * S),
+      tool: null, toolBounds: null, frame: null,
+      info: { natH },
+    };
+  }
+
+  const { rhReal, holeR, cutReal } = B;
   const toolM = (a, b, c) => toolSDF(kind, a, b, c, P, T);
-  const G = P.G;
+  const G = P.G, w = P.w, e = P.e, cv = P.c;
   const tunnelA = PF.aMin - 5, tunnelB = PF.aMax - 4.5;
   const toolWorldM = (x, y, z) => {
     const dx = x - G[0], dy = y - G[1], dz = z - G[2];
@@ -656,9 +741,8 @@ export function makeScene(opts) {
   };
 
   const cut = cutReal / S;
-  const toolFlatM = (a, b, c) => Math.max(toolM(a, b, c), -c - cut);
+  const toolFlatM = (a, b, c) => Math.max(toolSDF(kind, a, b, c, P, T, true), -c - cut);
 
-  const bb = BOUNDS[pose];
   return {
     S, pose, kind, fused,
     body: (x, y, z) => S * bodyFull(x / S, y / S, z / S),
@@ -667,6 +751,6 @@ export function makeScene(opts) {
     toolPreview: (a, b, c) => S * toolFlatM(a / S, b / S, c / S),
     toolBounds: [(PF.aMin - 4) * S, -16 * S, -cut * S - 1, (PF.aMax + 24) * S, 20 * S, 8 * S],
     frame: { G: mul(G, S), w, e, c: cv },
-    info: { handleD: 2 * rhReal, holeD: 2 * (rhReal + clear), cutReal },
+    info: { handleD: 2 * rhReal, holeD: 2 * (rhReal + clear), cutReal, natH },
   };
 }
